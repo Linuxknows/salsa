@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Salsa — Zero-Copy Rust Audio Engine for Linux (ALSA, BlueZ LDAC, 10-Band Dynamic EQ)</title>
+  <meta name="description" content="Salsa is a pure-Rust, zero-copy Linux audio engine that replaces PipeWire/PulseAudio with direct ALSA and BlueZ Bluetooth output, a 10-band dynamic EQ, and a native Wayland Qt6 mixer — while keeping Wayland screen sharing working." />
+  <link rel="canonical" href="https://linuxknows.github.io/salsa/" />
+  <link rel="icon" type="image/png" href="assets/salsa-lasapi.png" />
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Salsa Audio Engine" />
+  <meta property="og:title" content="Salsa — Zero-Copy Rust Audio Engine for Linux" />
+  <meta property="og:description" content="0.047 µs WaveRT memfd commits, 0.33 ms 192 kHz/64f round-trip, 0 external crates, direct ALSA & BlueZ LDAC/aptX HD, 10-band dynamic EQ, native Wayland Qt6 mixer, and 1-command rollback." />
+  <meta property="og:url" content="https://linuxknows.github.io/salsa/" />
+  <meta property="og:image" content="https://linuxknows.github.io/salsa/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Salsa — Zero-Copy Rust Audio Engine for Linux" />
+  <meta name="twitter:description" content="Pure-Rust WaveRT audio engine replacing PipeWire/PulseAudio with direct ALSA, BlueZ LDAC/aptX HD, 10-band dynamic EQ, Wayland ScreenCast broker & 1-command rollback." />
+  <meta name="twitter:image" content="https://linuxknows.github.io/salsa/assets/social-preview.png" />
+
+  <style>
+    :root {
+      --bg-0: #080c12;
+      --bg-1: #0e141f;
+      --bg-2: #131b29;
+      --bg-3: #192436;
+      --border: #233148;
+      --border-emerald: rgba(34, 211, 138, 0.38);
+      --emerald: #22d38a;
+      --emerald-bright: #4ef0ab;
+      --cyan: #38bdf8;
+      --amber: #f5b942;
+      --coral: #f87171;
+      --text: #eaf0f8;
+      --text-muted: #9fb0c7;
+      --text-dim: #71839c;
+      --radius: 12px;
+      --max-w: 1180px;
+      --mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-0);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Inter, Helvetica, Arial, sans-serif;
+      line-height: 1.55;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 520px at 10% -6%, rgba(34, 211, 138, 0.12), transparent 60%),
+        radial-gradient(760px 480px at 90% 4%, rgba(56, 189, 248, 0.11), transparent 60%),
+        var(--bg-0);
+      min-height: 100vh;
+    }
+
+    a { color: var(--emerald); text-decoration: none; }
+    a:hover { color: var(--emerald-bright); text-decoration: underline; }
+
+    code, pre {
+      font-family: var(--mono);
+    }
+
+    .wrap {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(8, 12, 18, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 66px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 800;
+      font-size: 1.2rem;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .brand:hover { text-decoration: none; color: var(--emerald-bright); }
+    .brand img { width: 36px; height: 36px; border-radius: 8px; }
+    .brand-ver {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--amber);
+      border: 1px solid rgba(245, 185, 66, 0.45);
+      background: rgba(245, 185, 66, 0.1);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.93rem;
+    }
+    .nav-links a { color: var(--text-muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--emerald-bright); text-decoration: none; }
+
+    .btn-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(34, 211, 138, 0.22), rgba(16, 120, 78, 0.25));
+      border: 1px solid var(--border-emerald);
+      color: var(--emerald-bright) !important;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .btn-nav:hover {
+      border-color: var(--emerald);
+      transform: translateY(-1px);
+      text-decoration: none;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 56px 0 40px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.18fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(34, 211, 138, 0.1);
+      border: 1px solid rgba(34, 211, 138, 0.34);
+      color: var(--emerald-bright);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .pill.cyan {
+      background: rgba(56, 189, 248, 0.1);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: var(--cyan);
+    }
+    .pill.amber {
+      background: rgba(245, 185, 66, 0.1);
+      border-color: rgba(245, 185, 66, 0.35);
+      color: var(--amber);
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(2.1rem, 4vw, 3.05rem);
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+    h1 .accent {
+      background: linear-gradient(90deg, var(--emerald-bright), var(--cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .lead {
+      margin: 0 0 24px;
+      color: var(--text-muted);
+      font-size: 1.06rem;
+      max-width: 56ch;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+      cursor: pointer;
+    }
+    .btn:hover { transform: translateY(-1px); text-decoration: none; }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #1ea970, #137d51);
+      border-color: var(--emerald);
+      color: #04130c;
+      box-shadow: 0 8px 24px rgba(34, 211, 138, 0.18);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(180deg, #27c081, #17905e);
+      color: #03100a;
+    }
+
+    .btn-secondary {
+      background: var(--bg-2);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-secondary:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    .hero-subnote {
+      font-size: 0.84rem;
+      color: var(--text-dim);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+    }
+    .hero-subnote code {
+      color: var(--emerald-bright);
+      background: rgba(34, 211, 138, 0.08);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.8rem;
+    }
+
+    /* Interactive Hero Showcase */
+    .showcase-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    .showcase-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .tab-btn {
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.79rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .tab-btn:hover {
+      border-color: rgba(34, 211, 138, 0.45);
+      color: var(--text);
+    }
+    .tab-btn.active {
+      background: rgba(34, 211, 138, 0.14);
+      border-color: var(--emerald);
+      color: var(--emerald-bright);
+    }
+
+    .showcase-frame {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #06090e;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      cursor: zoom-in;
+    }
+    .showcase-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 410px;
+      object-fit: contain;
+      background: #06090e;
+    }
+
+    .showcase-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 4px 2px;
+      font-size: 0.83rem;
+      color: var(--text-muted);
+    }
+    .zoom-hint {
+      font-size: 0.76rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    /* Metrics Strip */
+    .metrics {
+      padding: 12px 0 36px;
+    }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .metric-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    .metric-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--emerald);
+    }
+    .metric-card.cyan::before { background: var(--cyan); }
+    .metric-card.amber::before { background: var(--amber); }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 1.65rem;
+      font-weight: 800;
+      color: var(--emerald-bright);
+      line-height: 1.15;
+    }
+    .metric-card.cyan .metric-val { color: var(--cyan); }
+    .metric-card.amber .metric-val { color: var(--amber); }
+
+    .metric-label {
+      margin-top: 6px;
+      font-size: 0.86rem;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .metric-sub {
+      margin-top: 2px;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    /* Sections */
+    section.block {
+      padding: 48px 0;
+      border-top: 1px solid rgba(35, 49, 72, 0.55);
+    }
+
+    .sec-head {
+      margin-bottom: 26px;
+    }
+    .sec-kicker {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--emerald);
+      margin-bottom: 6px;
+    }
+    h2 {
+      margin: 0 0 8px;
+      font-size: clamp(1.5rem, 2.7vw, 2.05rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .sec-desc {
+      margin: 0;
+      color: var(--text-muted);
+      max-width: 68ch;
+      font-size: 0.98rem;
+    }
+
+    /* Feature Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .feat-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      transition: border-color 0.16s ease;
+    }
+    .feat-card:hover { border-color: rgba(34, 211, 138, 0.4); }
+    .feat-tag {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--cyan);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .feat-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.04rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .feat-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    /* Benchmark Table */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    thead {
+      background: var(--bg-2);
+    }
+    th {
+      text-align: left;
+      padding: 13px 16px;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(35, 49, 72, 0.55);
+      color: var(--text);
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.highlight-row {
+      background: rgba(34, 211, 138, 0.06);
+    }
+    tr.baseline-row td {
+      color: var(--text-muted);
+    }
+    .num {
+      font-family: var(--mono);
+      font-weight: 700;
+      white-space: nowrap;
+      color: var(--emerald-bright);
+    }
+    .num.slow {
+      color: var(--coral);
+    }
+    .bench-note {
+      margin-top: 14px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--cyan);
+      border-radius: 8px;
+      padding: 12px 16px;
+    }
+
+    /* 4-Stage Architecture Pipeline */
+    .pipe-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .pipe-step {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .pipe-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(34, 211, 138, 0.14);
+      border: 1px solid rgba(34, 211, 138, 0.4);
+      color: var(--emerald-bright);
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 0.85rem;
+      margin-bottom: 10px;
+    }
+    .pipe-step h3 {
+      margin: 0 0 8px;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+    .pipe-step p {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .gal-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: zoom-in;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .gal-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-emerald);
+    }
+    .gal-card img {
+      display: block;
+      width: 100%;
+      height: 195px;
+      object-fit: cover;
+      object-position: top;
+      background: #06090e;
+      border-bottom: 1px solid var(--border);
+    }
+    .gal-meta {
+      padding: 12px 14px;
+    }
+    .gal-meta strong {
+      display: block;
+      font-size: 0.92rem;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .gal-meta span {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    /* Install & Rollback */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .install-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .install-card.safe {
+      border-color: rgba(34, 211, 138, 0.35);
+      background: linear-gradient(180deg, rgba(34, 211, 138, 0.05), var(--bg-1));
+    }
+    .install-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+    }
+    .install-card p {
+      margin: 0 0 14px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .code-box {
+      position: relative;
+      background: #060a10;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 13px 14px;
+      margin: 10px 0 14px;
+      overflow-x: auto;
+    }
+    .code-box pre {
+      margin: 0;
+      font-size: 0.82rem;
+      color: #d8e6f8;
+      line-height: 1.55;
+      padding-right: 54px;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .copy-btn:hover {
+      border-color: var(--emerald);
+      color: var(--emerald-bright);
+    }
+
+    .check-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      color: var(--text-muted);
+      font-size: 0.87rem;
+    }
+    .check-list li { margin-bottom: 6px; }
+
+    details.sha-box {
+      margin-top: 18px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+    }
+    details.sha-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+    details.sha-box pre {
+      margin: 12px 0 0;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      overflow-x: auto;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(4, 7, 12, 0.92);
+      backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(1200px, 95vw);
+      max-height: 82vh;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+    .lightbox-cap {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      text-align: center;
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 18px;
+      right: 22px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 1.2rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 46px;
+      color: var(--text-dim);
+      font-size: 0.86rem;
+    }
+    .foot-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .foot-links a { color: var(--text-muted); }
+    .foot-links a:hover { color: var(--emerald-bright); }
+
+    @media (max-width: 980px) {
+      .hero-grid, .install-grid { grid-template-columns: 1fr; }
+      .metrics-grid, .pipe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .feat-grid, .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links .hide-sm { display: none; }
+    }
+    @media (max-width: 620px) {
+      .metrics-grid, .pipe-grid, .feat-grid, .gallery-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav-bar">
+      <a class="brand" href="#">
+        <img src="assets/salsa-lasapi.png" alt="Salsa logo" />
+        <span>Salsa</span>
+        <span class="brand-ver">V2.27.3</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#benchmarks">Benchmarks</a>
+        <a class="hide-sm" href="#architecture">Architecture</a>
+        <a class="hide-sm" href="#screenshots">Screenshots</a>
+        <a href="#install">Install</a>
+        <a class="btn-nav" href="https://github.com/Linuxknows/salsa" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="pill-row">
+            <span class="pill">Pure Rust Core · 0 External Crates</span>
+            <span class="pill cyan">Up to 192 kHz / 32-Bit Float</span>
+            <span class="pill amber">LGPL-3.0 Open Source</span>
+          </div>
+          <h1>Zero-Copy Rust Audio Engine <span class="accent">for Linux</span></h1>
+          <p class="lead">
+            <strong>Salsa</strong> replaces PipeWire and PulseAudio with direct ALSA and BlueZ Bluetooth output,
+            a real-time 10-band dynamic EQ, a DAW MIDI hub, and a native Wayland Qt6 mixer — while keeping
+            Wayland screen sharing working out of the box.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/Linuxknows/salsa/releases/download/V2.27.3/salsa-lasapi-installer.V2.27.3.zip">
+              Download V2.27.3 (.zip)
+            </a>
+            <a class="btn btn-secondary" href="#install">Quick Install &amp; Rollback</a>
+            <a class="btn btn-secondary" href="https://github.com/Linuxknows/salsa/releases/latest" target="_blank" rel="noopener">All Releases</a>
+          </div>
+          <div class="hero-subnote">
+            <span>Supports Arch / CachyOS, Ubuntu / Debian, Fedora &amp; openSUSE</span>
+            <span>Rollback: <code>./install-salsa.sh --uninstall</code></span>
+          </div>
+        </div>
+
+        <div class="showcase-card">
+          <div class="showcase-tabs" role="tablist" aria-label="Salsa interface previews">
+            <button class="tab-btn active" type="button" data-img="assets/screenshots/salsa-studio.png" data-cap="Salsa Studio — Main Mixer, 10-Band Dynamic EQ APO &amp; Full-Duplex Sessions">Main Mixer &amp; EQ</button>
+            <button class="tab-btn" type="button" data-img="assets/screenshots/salsa-topology-manual.png" data-cap="Auto-Graph Signal Topology (qpwgraph-style) &amp; Built-In Owner's Manual">Signal Topology</button>
+            <button class="tab-btn" type="button" data-img="assets/screenshots/salsa-advanced-options.png" data-cap="Advanced DSP, Hardware Analog Routing, BlueZ Codecs &amp; Diagnostics">Advanced DSP</button>
+            <button class="tab-btn" type="button" data-img="assets/screenshots/salsa-custom-theme-studio.png" data-cap="Custom Theme Studio — Live Interactive Qt6 Theme Editor">Theme Studio</button>
+            <button class="tab-btn" type="button" data-img="assets/screenshots/salsa-debugger-streams-rt.png" data-cap="Live Architecture &amp; IPC Debugger — WaveRT Rings &amp; Real-Time Timing">RT Debugger</button>
+            <button class="tab-btn" type="button" data-img="assets/screenshots/salsa-debugger-screencast.png" data-cap="Video-Only PipeWire ScreenCast Broker &amp; Live Feed Monitor">ScreenCast Broker</button>
+          </div>
+          <div class="showcase-frame" id="heroFrame">
+            <img id="heroImg" src="assets/screenshots/salsa-studio.png" alt="Salsa Studio — Main Mixer, 10-Band Dynamic EQ &amp; Sessions" />
+          </div>
+          <div class="showcase-caption">
+            <span id="heroCap">Salsa Studio — Main Mixer, 10-Band Dynamic EQ APO &amp; Full-Duplex Sessions</span>
+            <span class="zoom-hint">Click image to enlarge</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="Key verified metrics">
+      <div class="wrap metrics-grid">
+        <div class="metric-card">
+          <div class="metric-val">0.047 µs</div>
+          <div class="metric-label">WaveRT Ring Commit</div>
+          <div class="metric-sub">47 ns median memfd atomic commit (64f f32)</div>
+        </div>
+        <div class="metric-card cyan">
+          <div class="metric-val">0.33 ms</div>
+          <div class="metric-label">192 kHz / 64f Round-Trip</div>
+          <div class="metric-sub">0.6 µs jitter through 10-band Dynamic EQ</div>
+        </div>
+        <div class="metric-card amber">
+          <div class="metric-val">0 Crates</div>
+          <div class="metric-label">Pure Rust Engine Core</div>
+          <div class="metric-sub">#![deny(unsafe_code)] · 0 open CodeQL alerts</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">1 Command</div>
+          <div class="metric-label">Clean PipeWire Rollback</div>
+          <div class="metric-sub">Backs up configs &amp; reverts Flatpak overrides</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="features">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Core Capabilities</div>
+          <h2>Built for Low Latency, Direct Hardware Control, and Daily Desktop Use</h2>
+          <p class="sec-desc">Everything needed to run PipeWire-free Linux audio across games, DAWs, browsers, Discord, OBS, and Bluetooth headphones.</p>
+        </div>
+
+        <div class="feat-grid">
+          <article class="feat-card">
+            <div class="feat-tag">WAVERT · SCHED_FIFO 65</div>
+            <h3>Zero-Copy Rust Engine Core</h3>
+            <p><code>lasapi-audiodg</code> runs under <code>SCHED_FIFO 65</code> with <code>mlockall</code>, streaming up to 192 kHz / 32-bit float over sealed <code>memfd_create</code> + <code>eventfd</code> shared-memory rings with zero external crates.</p>
+          </article>
+
+          <article class="feat-card">
+            <div class="feat-tag">PA v35 · ALSA · HOLLOW SHIMS</div>
+            <h3>Drop-In App Compatibility</h3>
+            <p>Includes a built-in PulseAudio v35 server, ALSA PCM plugin, and zero-IPC hollow ABI shims (<code>lasapi-run</code>) for Steam/Proton, Wine, Discord, OBS, browsers, and per-app capture taps.</p>
+          </article>
+
+          <article class="feat-card">
+            <div class="feat-tag">KERNEL ALSA · BLUEZ D-BUS</div>
+            <h3>Direct DAC &amp; Bluetooth Audio</h3>
+            <p>Writes straight to kernel <code>/dev/snd/pcmC*D*</code> hardware with smart USB/jack hotplug priority, plus direct BlueZ A2DP/HFP/AVRCP supporting <strong>LDAC + ABR, aptX HD, aptX, FDK-AAC, and SBC</strong>.</p>
+          </article>
+
+          <article class="feat-card">
+            <div class="feat-tag">31 Hz–16 kHz · AUTOEQ · MIDI</div>
+            <h3>10-Band Dynamic EQ &amp; MIDI Hub</h3>
+            <p>Real-time parametric/dynamic EQ with AutoEQ / Oratory1990 <code>.txt</code> import, per-device EQ profiles, Bauer headphone crossfeed, soft-knee limiter, and lock-free RawMIDI / ALSA Sequencer routing.</p>
+          </article>
+
+          <article class="feat-card">
+            <div class="feat-tag">WAYLAND · DMABUF / MEMFD</div>
+            <h3>PipeWire-Free ScreenCast Broker</h3>
+            <p>Socket-activated <code>$XDG_RUNTIME_DIR/pipewire-0</code> video-only broker keeps KDE Plasma <code>MediaMonitor</code>, OBS, Discord, and browser screen sharing working while strictly rejecting PipeWire audio.</p>
+          </article>
+
+          <article class="feat-card">
+            <div class="feat-tag">QT6 · LAYERSHELLQT · 5-TAB DEBUG</div>
+            <h3>Native Wayland Studio &amp; Debugger</h3>
+            <p>Ships with the Qt6 Studio mixer (<code>salsa</code>), auto-wired signal topology graph (<code>salsa-graph</code>), Wayland tray quick mixer (<code>lasapi-tray</code>), Theme Studio, and 5-tab live IPC/RT debugger (<code>salsa-debug</code>).</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="benchmarks">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Measured Performance</div>
+          <h2>Verified <code>lasapi-bench --sandbox</code> Results</h2>
+          <p class="sec-desc">Median of 3 consecutive sandboxed runs on <strong>AMD Ryzen 7 8840HX / CachyOS Linux (<code>SCHED_FIFO</code>)</strong>, exercising the full daemon, IPC/SHM transport, 10-band Dynamic EQ, and loopback capture.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Benchmark</th>
+                <th>Path / Configuration</th>
+                <th>Measured Result</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="highlight-row">
+                <td><strong>Per-Block Commit</strong> (64f stereo f32)</td>
+                <td>Salsa WaveRT Zero-Copy Ring (<code>memfd</code> atomic)</td>
+                <td class="num">0.047 µs (47 ns)</td>
+                <td>min 0.040 µs · 500 iterations</td>
+              </tr>
+              <tr>
+                <td><strong>Per-Block Commit</strong></td>
+                <td>LASAPI Hollow Pulse Shim (<code>pa_simple_write</code>)</td>
+                <td class="num">0.272 µs</td>
+                <td>Direct SHM · 100 iterations</td>
+              </tr>
+              <tr class="baseline-row">
+                <td><strong>Per-Block Commit</strong></td>
+                <td>Native PA Socket (<code>pa_simple_write</code>)</td>
+                <td class="num slow">1037.25 µs (1.04 ms)</td>
+                <td>UNIX socket IPC (~22,000× slower per block)</td>
+              </tr>
+              <tr class="highlight-row">
+                <td><strong>Engine Round-Trip</strong> (Render → 10-Band EQ → Loopback)</td>
+                <td>Salsa Ultra-HD (<code>192 kHz / 64 frames</code>)</td>
+                <td class="num">0.33 ms</td>
+                <td>Quantum 0.33 ms · jitter 0.6 µs</td>
+              </tr>
+              <tr>
+                <td><strong>Engine Round-Trip</strong></td>
+                <td>Salsa Hi-Res (<code>192 kHz / 128 frames</code>)</td>
+                <td class="num">0.66 ms</td>
+                <td>Quantum 0.67 ms · jitter 0.9 µs</td>
+              </tr>
+              <tr>
+                <td><strong>Engine Round-Trip</strong></td>
+                <td>Salsa Standard (<code>48 kHz / 256 frames</code>)</td>
+                <td class="num">5.32 ms</td>
+                <td>Quantum 5.33 ms · jitter 5.5 µs</td>
+              </tr>
+              <tr>
+                <td><strong>Engine Round-Trip</strong></td>
+                <td>LASAPI Hollow Pulse Shim (<code>192 kHz / 64f</code>)</td>
+                <td class="num">0.33 ms</td>
+                <td><code>lasapi-run</code> zero-IPC WaveRT SHM</td>
+              </tr>
+              <tr class="baseline-row">
+                <td><strong>Engine Round-Trip</strong></td>
+                <td>Default PulseAudio Socket (<code>attr = NULL</code>)</td>
+                <td class="num slow">42.67 ms</td>
+                <td>Default Pulse buffering (~128× higher latency)</td>
+              </tr>
+              <tr>
+                <td><strong>Stream Activation</strong> (cold start → ready)</td>
+                <td>LASAPI Native / Hollow ALSA / Hollow Pulse</td>
+                <td class="num">0.115 – 0.119 ms</td>
+                <td>vs. 0.489 ms native PA socket (~4.1× faster)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="bench-note">
+          <strong>Reproducible methodology:</strong> <code>lasapi-bench --sandbox</code> spawns an isolated virtual <code>lasapi-audiodg --virtual</code> daemon so active desktop audio is untouched (physical DAC/ADC hardware converter latency is separate). Run <code>lasapi-bench</code> on your own PC to reproduce, or <code>lasapi-bench --live</code> to benchmark your active hardware daemon.
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="architecture">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">4-Stage Signal Pipeline</div>
+          <h2>How Salsa Routes Audio Without PipeWire</h2>
+          <p class="sec-desc">Every client path converges into a single real-time mixer and exits directly to kernel ALSA or BlueZ. Read the complete walkthrough with ASCII diagrams in <a href="https://github.com/Linuxknows/salsa/blob/main/SALSA%20Architecture%20Breakdown.md" target="_blank" rel="noopener">SALSA Architecture Breakdown.md</a>.</p>
+        </div>
+
+        <div class="pipe-grid">
+          <div class="pipe-step">
+            <div class="pipe-num">1</div>
+            <h3>Inputs &amp; App Shims</h3>
+            <p>Native LASAPI (<code>liblasapi.so</code>), built-in PA v35 server (<code>pulse/native</code>), ALSA/OpenAL clients, and zero-IPC hollow ABI shims (<code>lasapi-run</code>) with per-app monitor taps.</p>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">2</div>
+            <h3>WaveRT Zero-Copy Ring</h3>
+            <p>Up to 192 kHz / 32-bit float over sealed 32,768-frame <code>memfd_create</code> + <code>eventfd</code> shared-memory rings passed via <code>SCM_RIGHTS</code> with ~47 ns atomic commits.</p>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">3</div>
+            <h3>Salsa APO &amp; MIDI Hub</h3>
+            <p><code>lasapi-audiodg</code> (<code>SCHED_FIFO 65</code>) mixes multi-rate streams, runs the 10-band Dynamic EQ, Bauer crossfeed, and soft-knee limiter, and routes RawMIDI / ALSA Sequencer.</p>
+          </div>
+          <div class="pipe-step">
+            <div class="pipe-num">4</div>
+            <h3>ALSA / BlueZ + ScreenCast</h3>
+            <p>Outputs directly to <code>/dev/snd/pcmC*D*</code> or <code>org.bluez.MediaEndpoint1</code> (LDAC/aptX HD/AAC/SBC), while <code>pw_broker.rs</code> serves video-only Wayland ScreenCast relays.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="screenshots">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Interface Gallery</div>
+          <h2>Native Qt6 Studio, Topology Graph, Tray &amp; Live Debugger</h2>
+          <p class="sec-desc">Click any screenshot to inspect full resolution.</p>
+        </div>
+
+        <div class="gallery-grid">
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-studio.png" data-cap="Main Mixer, 10-Band Dynamic EQ &amp; Sessions (salsa)">
+            <img src="assets/screenshots/salsa-studio.png" alt="Salsa Main Mixer and 10-Band Dynamic EQ" loading="lazy" />
+            <div class="gal-meta">
+              <strong>Main Mixer &amp; 10-Band EQ</strong>
+              <span>Per-app volumes, AutoEQ import, dynamic EQ &amp; codec control</span>
+            </div>
+          </div>
+
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-topology-manual.png" data-cap="Auto-Graph Signal Topology &amp; Interactive Owner's Manual (salsa-graph)">
+            <img src="assets/screenshots/salsa-topology-manual.png" alt="Salsa Auto-Graph Signal Topology" loading="lazy" />
+            <div class="gal-meta">
+              <strong>Auto-Graph Topology</strong>
+              <span>Live qpwgraph-style node graph with built-in Owner's Manual</span>
+            </div>
+          </div>
+
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-advanced-options.png" data-cap="Advanced Options, DSP, Hardware Analog &amp; Diagnostics (salsa --advanced)">
+            <img src="assets/screenshots/salsa-advanced-options.png" alt="Salsa Advanced Options and DSP" loading="lazy" />
+            <div class="gal-meta">
+              <strong>Advanced DSP &amp; Hardware</strong>
+              <span>Master clock, analog routing, crossfeed, limiter &amp; BlueZ tuning</span>
+            </div>
+          </div>
+
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-custom-theme-studio.png" data-cap="Custom Theme Studio — Live Interactive Preview (salsa --theme-studio)">
+            <img src="assets/screenshots/salsa-custom-theme-studio.png" alt="Salsa Custom Theme Studio" loading="lazy" />
+            <div class="gal-meta">
+              <strong>Custom Theme Studio</strong>
+              <span>Live interactive Qt6 palette editor and preset switcher</span>
+            </div>
+          </div>
+
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-tray-quick-mixer.png" data-cap="Wayland LayerShellQt System Tray Quick Mixer (lasapi-tray)">
+            <img src="assets/screenshots/salsa-tray-quick-mixer.png" alt="Salsa System Tray Quick Mixer" loading="lazy" />
+            <div class="gal-meta">
+              <strong>Wayland Quick Mixer Tray</strong>
+              <span>LayerShellQt popup tray with X11/EWMH fallback &amp; volume OSD</span>
+            </div>
+          </div>
+
+          <div class="gal-card" data-zoom="assets/screenshots/salsa-debugger-streams-rt.png" data-cap="Live Architecture &amp; IPC Debugger — Streams, Rings &amp; RT Timing (salsa-debug --tab 2)">
+            <img src="assets/screenshots/salsa-debugger-streams-rt.png" alt="Salsa Live RT Timing Debugger" loading="lazy" />
+            <div class="gal-meta">
+              <strong>5-Tab Live RT Debugger</strong>
+              <span>Real-time ring metrics, process routing audits &amp; ScreenCast probe</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="install">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Install &amp; Rollback</div>
+          <h2>Quick 1-Command Install — With Safe 1-Command Rollback</h2>
+          <p class="sec-desc">Auto-detects your distro, syncs host ELF symbol versions, compiles natively, and backs up existing PipeWire configs before touching anything.</p>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card">
+            <h3>Install Salsa (V2.27.3)</h3>
+            <p>Download the portable release archive from <a href="https://github.com/Linuxknows/salsa/releases/tag/V2.27.3" target="_blank" rel="noopener">GitHub Releases</a> and run the automated installer:</p>
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy="installCmd">Copy</button>
+              <pre id="installCmd">curl -LO https://github.com/Linuxknows/salsa/releases/download/V2.27.3/salsa-lasapi-installer.V2.27.3.zip
+unzip salsa-lasapi-installer.V2.27.3.zip
+cd salsa-lasapi
+./install-salsa.sh</pre>
+            </div>
+            <p style="margin-bottom:6px;">Want a read-only readiness check first (toolchain, Qt6, audio libs) without installing?</p>
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy="checkCmd">Copy</button>
+              <pre id="checkCmd">./install-salsa.sh --check</pre>
+            </div>
+          </div>
+
+          <div class="install-card safe">
+            <h3>Safe to Try — 1-Command Rollback</h3>
+            <p>Existing audio configs are backed up to <code>~/.config/lasapi/pw_backup/</code> before cutover, and every Flatpak override is tracked.</p>
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy="disableCmd">Copy</button>
+              <pre id="disableCmd"># Temporarily switch audio back to stock PipeWire / WirePlumber:
+lasapi-ctl disable-auto</pre>
+            </div>
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy="uninstallCmd">Copy</button>
+              <pre id="uninstallCmd"># Full uninstall &amp; clean restore:
+./install-salsa.sh --uninstall</pre>
+            </div>
+            <ul class="check-list">
+              <li>Removes all Salsa systemd user units, launchers, icons &amp; <code>~/.local/bin/</code> symlinks</li>
+              <li>Reverts tracked Flatpak <code>--user</code> overrides &amp; restores KDE Plasma OSD settings</li>
+              <li>Restores <code>pw_backup/</code> configs and re-enables <code>pipewire</code>, <code>pipewire-pulse</code> &amp; <code>wireplumber</code></li>
+            </ul>
+          </div>
+        </div>
+
+        <details class="sha-box">
+          <summary>Verify V2.27.3 Release SHA-256 Checksum</summary>
+          <pre>1d391d2907406581e4f66fb81081a41b91bb874dfc05a2b5c3b116322eb336ce  salsa-lasapi-installer.V2.27.3.zip</pre>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <div>
+        <strong>Salsa</strong> · Licensed under <a href="https://github.com/Linuxknows/salsa/blob/main/COPYING.LESSER" target="_blank" rel="noopener">LGPL-3.0</a>
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/Linuxknows/salsa" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/Linuxknows/salsa/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Linuxknows/salsa/blob/main/SALSA%20Architecture%20Breakdown.md" target="_blank" rel="noopener">Architecture</a>
+        <a href="https://github.com/Linuxknows/salsa/blob/main/PATCH_NOTES.md" target="_blank" rel="noopener">Patch Notes</a>
+        <a href="https://github.com/Linuxknows/salsa/blob/main/SUPPORT.md" target="_blank" rel="noopener">Support</a>
+        <a href="https://github.com/Linuxknows/salsa/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot viewer">
+    <button class="lightbox-close" id="lbClose" type="button" aria-label="Close">×</button>
+    <img id="lbImg" src="" alt="" />
+    <div class="lightbox-cap" id="lbCap"></div>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.tab-btn');
+      const heroImg = document.getElementById('heroImg');
+      const heroCap = document.getElementById('heroCap');
+      const heroFrame = document.getElementById('heroFrame');
+      const lb = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lbImg');
+      const lbCap = document.getElementById('lbCap');
+      const lbClose = document.getElementById('lbClose');
+
+      tabs.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          tabs.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          heroImg.src = btn.dataset.img;
+          heroImg.alt = btn.dataset.cap;
+          heroCap.textContent = btn.dataset.cap;
+        });
+      });
+
+      function openLightbox(src, cap) {
+        lbImg.src = src;
+        lbImg.alt = cap;
+        lbCap.textContent = cap;
+        lb.classList.add('open');
+      }
+
+      heroFrame.addEventListener('click', function () {
+        openLightbox(heroImg.src, heroCap.textContent);
+      });
+
+      document.querySelectorAll('.gal-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+          openLightbox(card.dataset.zoom, card.dataset.cap);
+        });
+      });
+
+      function closeLb() { lb.classList.remove('open'); }
+      lbClose.addEventListener('click', closeLb);
+      lb.addEventListener('click', function (e) { if (e.target === lb) closeLb(); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLb(); });
+
+      document.querySelectorAll('.copy-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const el = document.getElementById(btn.dataset.copy);
+          if (!el || !navigator.clipboard) return;
+          navigator.clipboard.writeText(el.textContent).then(function () {
+            const orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

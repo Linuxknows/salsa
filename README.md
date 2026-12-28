@@ -2,6 +2,7 @@
 
 <p align="center">
   <strong>📖 Overview</strong> &nbsp;|&nbsp;
+  <a href="https://linuxknows.github.io/salsa/">🌐 Website</a> &nbsp;|&nbsp;
   <a href="#screenshots">🖼️ Screenshots</a> &nbsp;|&nbsp;
   <a href="#measured-performance">⚡ Benchmarks</a> &nbsp;|&nbsp;
   <a href="#quick-install">🚀 Quick Install</a> &nbsp;|&nbsp;
