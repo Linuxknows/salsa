@@ -3,28 +3,41 @@
 <p align="center">
   <strong>📖 Overview</strong> &nbsp;|&nbsp;
   <a href="#screenshots">🖼️ Screenshots</a> &nbsp;|&nbsp;
-  <a href="SALSA%20Architecture%20Breakdown.md">📐 Architecture Breakdown</a> &nbsp;|&nbsp;
+  <a href="#measured-performance">⚡ Benchmarks</a> &nbsp;|&nbsp;
+  <a href="#quick-install">🚀 Quick Install</a> &nbsp;|&nbsp;
+  <a href="#safe-to-try-1-command-rollback">↩️ Rollback</a> &nbsp;|&nbsp;
+  <a href="SALSA%20Architecture%20Breakdown.md">📐 Architecture</a> &nbsp;|&nbsp;
   <a href="PATCH_NOTES.md">📝 Patch Notes (V2.27.3)</a> &nbsp;|&nbsp;
-  <a href="SUPPORT.md">🛠️ Support &amp; Debugger</a> &nbsp;|&nbsp;
-  <a href="CONTRIBUTING.md">🤝 Contributing</a> &nbsp;|&nbsp;
-  <a href="SECURITY.md">🔒 Security</a> &nbsp;|&nbsp;
-  <a href="THIRD_PARTY_LICENSES.md">🔌 Third-Party &amp; Codecs</a> &nbsp;|&nbsp;
-  <a href="COPYING.LESSER">⚖️ LGPL-3.0 License</a>
+  <a href="SUPPORT.md">🛠️ Support</a> &nbsp;|&nbsp;
+  <a href="THIRD_PARTY_LICENSES.md">🔌 Third-Party</a> &nbsp;|&nbsp;
+  <a href="COPYING.LESSER">⚖️ LGPL-3.0</a>
 </p>
 
-**"You can't spell Salsa without ALSA — because even the cleanest audio chips sound flat until they have a zero-latency dip to taste, with zero chunks dropped and plenty of Dynamic EQ heat!"**
+**Salsa** is a pure-Rust, zero-copy Linux audio engine that replaces PipeWire/PulseAudio with direct ALSA and BlueZ Bluetooth output, a real-time 10-band dynamic EQ, and a native Wayland Qt6 mixer — while keeping Wayland screen sharing working.
 
-High-Frequency (Up to **192,000 Hz / 32-Bit Float**) **Linux Audio Session API (`LASAPI`)** / WaveRT Zero-Copy Audio Engine, **100% Pure Rust Backend Daemon & CLI (`lasapi-audiodg` / `lasapi-ctl`), PA v35 Server & Zero-Downtime `pipewire-0` Video Broker**, **Direct BlueZ D-Bus A2DP/HFP/AVRCP Audio (`LDAC / aptX HD / aptX / AAC / SBC`)**, **10-Band Real-Time Dynamic EQ APO**, Sample-Accurate **DAW MIDI Hub**, **Native Wayland Qt6 UI (`LayerShellQt`)**, and Automatic **`qpwgraph`-Equivalent Signal Topology & Owner's Manual**, **Designed to remove all PipeWire-Pulse or WirePlumber audio dependencies**.  
+*"You can't spell Salsa without ALSA — direct hardware output, zero chunks dropped, and plenty of Dynamic EQ heat."*
+
+### Key Features
+
+- **Zero-Copy WaveRT Core (`lasapi-audiodg`)**: Pure Rust (`#![deny(unsafe_code)]` engine core, **zero external `crates.io` dependencies**, 0 open CodeQL alerts) streaming up to **192 kHz / 32-bit float** via sealed `memfd_create` + `eventfd` rings under `SCHED_FIFO 65` and `mlockall`.
+- **Drop-In Linux App Compatibility**: Built-in PulseAudio protocol v35 server (`$XDG_RUNTIME_DIR/pulse/native`), ALSA PCM plugin, and zero-IPC hollow ABI shims (`lasapi-run`) for Steam/Proton, Wine, Discord, OBS, browsers, and DAWs — including per-app `direct_on_input` capture taps.
+- **Direct ALSA & BlueZ Bluetooth Audio**: Outputs directly to kernel `/dev/snd/pcmC*D*` DACs (with automatic USB/headphone/jack hotplug priority) and `org.bluez.MediaEndpoint1` A2DP/HFP/AVRCP (**LDAC + ABR**, **aptX HD**, **aptX**, peak-capped **FDK-AAC**, and **SBC**).
+- **10-Band Dynamic EQ APO & DAW MIDI Hub**: Real-time parametric/dynamic EQ (`31 Hz–16 kHz`) with AutoEQ / Oratory1990 `.txt` import, per-device EQ profiles, Bauer headphone crossfeed, soft-knee mastering limiter, and a lock-free RawMIDI / ALSA Sequencer hub.
+- **Wayland ScreenCast Without PipeWire Audio**: Zero-downtime systemd socket-activated `$XDG_RUNTIME_DIR/pipewire-0` video-only broker (`DmaBuf` / `MemFd`) keeps KDE Plasma `MediaMonitor`, OBS, Discord, and browser screen sharing working while strictly rejecting PipeWire audio.
+- **Native Wayland Qt6 UI & Live Debugger**: Studio mixer (`salsa`), auto-wiring `qpwgraph`-style signal topology & built-in Owner's Manual (`salsa-graph`), `LayerShellQt` system tray quick mixer (`lasapi-tray`), live Theme Studio, and 5-tab IPC/RT debugger (`salsa-debug`).
 
 ---
 
 ## Screenshots
 
-### Salsa — Main Mixer, 10-Band Dynamic EQ & Sessions (`salsa`)
+### Main Mixer, 10-Band Dynamic EQ & Sessions (`salsa`)
 ![Salsa — Main Mixer & 10-Band Dynamic EQ](assets/screenshots/salsa-studio.png)
 
-### Auto-Graph Topology & Interactive Owner's Manual (`salsa-graph`)
+### Auto-Graph Signal Topology & Owner's Manual (`salsa-graph`)
 ![Salsa — Auto-Graph Topology & Owner's Manual](assets/screenshots/salsa-topology-manual.png)
+
+<details>
+<summary>More screenshots (Advanced Options, Theme Studio, Tray &amp; Live Debugger)</summary>
 
 ### Advanced Options, DSP, Hardware Analog & Diagnostics (`salsa --advanced`)
 ![Salsa — Advanced Options, DSP, Hardware Analog & Diagnostics](assets/screenshots/salsa-advanced-options.png)
@@ -74,50 +87,101 @@ High-Frequency (Up to **192,000 Hz / 32-Bit Float**) **Linux Audio Session API (
   </tr>
 </table>
 
+</details>
+
 ---
 
-## Architecture Breakdown
+## Measured Performance
 
-Read the complete 4-stage engine walkthrough, zero-copy WaveRT shared-memory ring design (`memfd_create` + `eventfd`), PA v35 server, direct BlueZ A2DP pipeline, and Zero-PipeWire Wayland ScreenCast broker details in **[SALSA Architecture Breakdown](SALSA%20Architecture%20Breakdown.md)**.
+Measured using `lasapi-bench --sandbox` (isolated virtual `lasapi-audiodg --virtual` daemon, leaving live audio/DAC untouched; median of 3 consecutive runs) on **AMD Ryzen 7 8840HX** / **CachyOS Linux** (`SCHED_FIFO`):
+
+| Benchmark | Path / Configuration | Measured Result | Notes |
+|---|---|---:|---|
+| **Stream Activation** *(cold start → ready)* | LASAPI Native (`IAudioClient_Initialize`) | **0.118 ms** | Baseline WaveRT SHM setup |
+| **Stream Activation** | LASAPI Hollow ALSA Shim (`libasound.so.2`) | **0.115 ms** | Zero-IPC ABI shim |
+| **Stream Activation** | LASAPI Hollow Pulse Shim (`libpulse-simple`) | **0.119 ms** | Zero-IPC ABI shim |
+| **Stream Activation** | Native PA Socket (`libpulse-simple`) | **0.489 ms** | ~4.1× slower setup than native WaveRT |
+| **Per-Block Commit** *(64-frame stereo `f32`)* | Salsa WaveRT Zero-Copy Ring (`memfd` atomic) | **0.047 µs** *(47 ns)* | min `0.040 µs` · 500 iters |
+| **Per-Block Commit** | LASAPI Hollow Pulse Shim (`pa_simple_write`) | **0.272 µs** | Direct SHM · 100 iters |
+| **Per-Block Commit** | Native PA Socket (`pa_simple_write`) | **1037.25 µs** *(1.04 ms)* | UNIX socket IPC (~22,000× slower per block) |
+| **Engine Round-Trip** *(Render → 10-Band Dynamic EQ → Loopback)* | Salsa Ultra-HD (`192 kHz / 64 frames`) | **0.33 ms** | Quantum `0.33 ms` · jitter `0.6 µs` |
+| **Engine Round-Trip** | Salsa Hi-Res (`192 kHz / 128 frames`) | **0.66 ms** | Quantum `0.67 ms` · jitter `0.9 µs` |
+| **Engine Round-Trip** | Salsa Standard (`48 kHz / 256 frames`) | **5.32 ms** | Quantum `5.33 ms` · jitter `5.5 µs` |
+| **Engine Round-Trip** | LASAPI Hollow Pulse Shim (`192 kHz / 64f`) | **0.33 ms** | `lasapi-run` zero-IPC WaveRT SHM |
+| **Engine Round-Trip** | Default PulseAudio Socket (`attr = NULL`) | **42.67 ms** | Default Pulse buffering (~128× higher latency) |
+
+> **Methodology note:** `lasapi-bench --sandbox` benchmarks the complete daemon, IPC/SHM transport, 10-band Dynamic EQ, and loopback capture pipeline against Salsa's virtual clock without disturbing active desktop audio (physical DAC/ADC hardware converter latency is separate). Run `lasapi-bench` on your own machine to reproduce these measurements, or `lasapi-bench --live` to test against your active hardware daemon.
+
+---
+
+## Quick Install
+
+Download the **[V2.27.3 Release](https://github.com/Linuxknows/salsa/releases/tag/V2.27.3)** (or always grab the **[Latest Release](https://github.com/Linuxknows/salsa/releases/latest)**), unzip it, and run `./install-salsa.sh`:
+
+```bash
+curl -LO https://github.com/Linuxknows/salsa/releases/download/V2.27.3/salsa-lasapi-installer.V2.27.3.zip
+unzip salsa-lasapi-installer.V2.27.3.zip
+cd salsa-lasapi
+./install-salsa.sh
+```
+
+Want to verify host toolchain, Qt6, and audio library readiness first without installing anything?
+
+```bash
+./install-salsa.sh --check
+```
+
+### Safe to Try (1-Command Rollback)
+
+Salsa backs up your existing audio configuration to `~/.config/lasapi/pw_backup/` before cutover and tracks every Flatpak override it applies. You can switch back or uninstall cleanly at any time:
+
+- **Temporarily revert audio ownership to stock PipeWire / WirePlumber** (keeps Salsa installed):
+  ```bash
+  lasapi-ctl disable-auto
+  ```
+- **Full 1-command uninstall & clean restore**:
+  ```bash
+  ./install-salsa.sh --uninstall
+  ```
+  `--uninstall` automatically:
+  1. Stops, disables, and removes all Salsa systemd user units (`lasapi-pipewire.socket`, `lasapi-audiodg.service`, `lasapi-tray.service`, `lasapi-module-watcher.{service,path,timer}`).
+  2. Removes `~/.local/bin/` symlinks, `.desktop` launchers, icons, and the installed license bundle.
+  3. Reverts all tracked scoped Flatpak `--user` overrides (`--nosocket=pulseaudio`, `--nofilesystem=xdg-run/pipewire-0:ro`) and restores KDE Plasma OSD (`plasmaparc`) settings if modified.
+  4. Runs `lasapi-ctl disable-auto` to restore backed-up configs from `~/.config/lasapi/pw_backup/` (`~/.asoundrc`, `alsoft.conf`, `environment.d`) and unmask, re-enable, and start `pipewire`, `pipewire-pulse`, and `wireplumber`.
+  5. *(Optional)* If you also enabled the Arch/CachyOS ALPM trigger via `--install-pacman-hook`, remove it with `./install-salsa.sh --remove-pacman-hook`.
 
 <details>
-<summary>📐 Preview Signal Flow &amp; Zero-PipeWire Architecture Summary</summary>
+<summary>⚙️ What <code>./install-salsa.sh</code> does automatically</summary>
 
-1. **Inputs & Applications (`pa_server.rs`, `build/shims/`, `~/.asoundrc`)**: Auto-routes Native LASAPI (`liblasapi.so`, bridged into virtual PA `direct_on_input` monitor taps for Discord/OBS app sound share), Native PulseAudio v35 (`$XDG_RUNTIME_DIR/pulse/native`), ALSA/OpenAL Soft clients, and zero-IPC hollow ABI shims (`lasapi-run`).
-2. **WaveRT Zero-Copy Engine (`memfd_create` + `eventfd`)**: Streams up to `192,000 Hz / 32-bit Float` through anonymous `32,768`-frame shared-memory rings mapped via `SCM_RIGHTS` with atomic commits (`~75–80 ns`).
-3. **Salsa APO & DAW MIDI Hub (`lasapi-audiodg`, `SCHED_FIFO 65`, `mlockall`)**: Mixes multi-rate streams into a fixed or split playback/capture master clock, applies the 10-band dynamic parametric EQ (`31 Hz–16 kHz`), Bauer headphone stereo crossfeed, and soft-knee limiter, and routes raw MIDI (`RawMIDI` / ALSA Sequencer).
-4. **Hardware Endpoints & Video ScreenCast Broker (`pw_broker.rs`)**: Outputs directly to kernel `/dev/snd/pcmC*D*` DACs (with smart headphone/USB/jack hotplug priority) or `org.bluez.MediaEndpoint1` Bluetooth A2DP/HFP endpoints (**LDAC / aptX HD / aptX / AAC / SBC**), provides full-duplex loopback capture, and serves zero-downtime socket-activated `$XDG_RUNTIME_DIR/pipewire-0` strictly for Wayland ScreenCast `DmaBuf`/`MemFd` video relays while rejecting PipeWire audio.
-
-👉 Open the full document with ASCII signal topology diagrams: **[SALSA Architecture Breakdown.md](SALSA%20Architecture%20Breakdown.md)**
+1. **Detects Host PC Hardware & Distro**: Identifies your CPU, Linux distribution (`CachyOS`/Arch `pacman`, Ubuntu/Debian `apt`/`dpkg`, Fedora/RHEL/openSUSE `dnf`/`zypper`/`rpm`), ALSA soundcards (`/proc/asound/cards`), Bluetooth A2DP devices (`org.bluez`), capture inputs, and MIDI controllers (`/dev/snd/midiC*D*`).
+2. **Checks Build & GUI Prerequisites**: Verifies `cargo`, `gcc`, `g++`, `make`, `pkg-config`, `readelf`, `libz`, `alsa-lib`, `libpulse`, and `Qt6` (`qt6-base`) for `salsa-studio`, `salsa-debug`, and `lasapi-tray`.
+3. **Syncs Host ELF Symbol Versions & Compiles Natively (`lasapi-autosync`)**: Extracts exact `ALSA_*` and `PULSE_*` symbol versions from host `libasound.so.2` and `libpulse.so.0` and builds the pure-Rust engine, C-ABI libraries (`liblasapi.so`, `libasound_module_pcm_lasapi.so`, 64/32-bit `pa_reconnect`), CLI tools, and hollow ABI shims (`build/shims/`).
+4. **Cuts Over Audio to Salsa (`lasapi-ctl enable-auto`)**: Configures Zero-PipeWire audio isolation with the built-in `$XDG_RUNTIME_DIR/pipewire-0` video-only ScreenCast broker, `~/.asoundrc`, `~/.config/OpenAL/alsoft.conf`, `~/.config/environment.d/99-salsa-direct.conf`, native PA v35 UNIX socket, persistent `0600` `~/.config/lasapi/app_volumes.conf`, and tracked Flatpak `--user` overrides.
+5. **Installs & Starts Systemd User Services & Launchers**:
+   - `lasapi-pipewire.socket` & `lasapi-audiodg.service`
+   - `lasapi-tray.service` (native Wayland `LayerShellQt` tray & OSD with X11/EWMH fallback)
+   - `lasapi-module-watcher.path` & `.timer` (SHA-256 ABI self-healing on host library updates; optional ALPM hook via `./install-salsa.sh --install-pacman-hook`)
+   - App launcher shortcuts in `~/.local/share/applications/` and commands in `~/.local/bin/`: `salsa`, `salsa-graph`, `salsa-debug`, `salsa-debug-cli`, `lasapi-ctl`, `lasapi-run`, `lasapi-bench`, `lasapi-tray`.
 
 </details>
 
 ---
 
-## Quick 1-Command Install on Any Linux PC
+## Architecture Breakdown
 
-Unzip the archive (for example `V2.27.3` from [VERSION](VERSION)) and run `./install-salsa.sh`. Full chronological change history is available in [PATCH_NOTES.md](PATCH_NOTES.md).
+Read the full 4-stage engine walkthrough, zero-copy WaveRT shared-memory ring design (`memfd_create` + `eventfd` + `PodBytes`), PA v35 server, direct BlueZ A2DP pipeline, and Zero-PipeWire Wayland ScreenCast broker details in **[SALSA Architecture Breakdown.md](SALSA%20Architecture%20Breakdown.md)** (and full release history in **[PATCH_NOTES.md](PATCH_NOTES.md)**).
 
-```bash
-unzip "salsa-lasapi-installer (V2.27.3).zip"
-cd salsa-lasapi
-./install-salsa.sh
-```
+<details>
+<summary>📐 Preview Signal Flow &amp; Zero-PipeWire Architecture Summary</summary>
 
-### What `./install-salsa.sh` Does Automatically:
-1. **Detects Host PC Hardware & Distro**: Identifies your CPU (`/proc/cpuinfo`), Linux distribution (`CachyOS`/Arch `pacman`, Ubuntu/Debian `apt`/`dpkg`, Fedora/RHEL/openSUSE `dnf`/`zypper`/`rpm`), kernel ALSA soundcards (`/proc/asound/cards`), Bluetooth A2DP headphones (`org.bluez`), USB/analog capture inputs, and hardware MIDI controllers (`/dev/snd/midiC*D*`).
-2. **Installs Any Missing Build/GUI Prerequisites**: Checks for `cargo`, `gcc`, `g++`, `make`, `pkg-config`, `readelf`, `libz`/`alsa`/`libpulse` runtime libraries, and `Qt6` (`libQt6Widgets.so.6`, `libQt6DBus.so.6` from `qt6-base`) for the native C++20 Qt6 + pure-Rust GUIs (`build/salsa-studio`, `build/salsa-debug`, `build/lasapi-tray`), installing system prerequisites cleanly when needed.
-3. **Syncs Host ELF Symbol Versions & Compiles Natively (`build/lasapi-autosync`)**: Extracts the target PC's exact `ALSA_*` and `PULSE_*` ELF symbol versions from `libasound.so.2` and `libpulse.so.0` and builds `lasapi-audiodg`, `liblasapi.so`, `libasound_module_pcm_lasapi.so`, `build/pa_reconnect/libpulse.so.0` (plus `build/pa_reconnect32/libpulse.so.0` when 32-bit multilib is present), `lasapi-ctl`, `lasapi-test`, `lasapi-bench`, and all hollow ABI shims (`build/shims/`).
-4. **Cuts Over Audio Directly to Salsa (`lasapi-ctl enable-auto`)**:
-   - Configures Pure Zero-PipeWire isolation with built-in ScreenCast `$XDG_RUNTIME_DIR/pipewire-0` video broker, `~/.asoundrc`, `~/.config/OpenAL/alsoft.conf`, `~/.config/environment.d/99-salsa-direct.conf`, native `$XDG_RUNTIME_DIR/pulse/native` PA v35 UNIX socket server, persistent `0600` `~/.config/lasapi/app_volumes.conf`, and direct BlueZ `MediaEndpoint1` (**LDAC / aptX HD / aptX / AAC / SBC**) + kernel `/dev/snd/pcmC*D*`.
-   - Applies scoped Flatpak `--user` overrides (`--socket=pulseaudio`, `--filesystem=xdg-run/pipewire-0:ro`) for installed gaming/media Flatpaks and tracks them for clean `--uninstall` rollback.
-5. **Configures & Starts Systemd User Services & Shortcuts**:
-   - `lasapi-pipewire.socket` (Zero-downtime `$XDG_RUNTIME_DIR/pipewire-0` & `pipewire-0-manager` socket activation so KDE `libKPipeWire` `MediaMonitor` never drops across restarts)
-   - `lasapi-audiodg.service` (Real-time `SCHED_FIFO` WaveRT audio, PA v35 server, direct BlueZ, MIDI hub, & live debug telemetry socket)
-   - `lasapi-tray.service` (Pure native Wayland `LayerShellQt` system tray Quick Mixer & volume OSD with automatic X11/EWMH fallback)
-   - `lasapi-module-watcher.path` & `lasapi-module-watcher.timer` (Automatic self-healing SHA-256 ABI sync whenever host audio, Bluetooth codec, or D-Bus shared libraries update; optional root-safe ALPM trigger via `./install-salsa.sh --install-pacman-hook`)
-   - Application Launcher shortcuts (`~/.local/share/applications/`): **Salsa** (`salsa-lasapi.desktop`), **Salsa — Live Interaction Debugger** (`salsa-debug.desktop`), and **Salsa — Audio System Tray** (`lasapi-tray.desktop`)
-   - CLI & GUI Commands in `~/.local/bin/`: `salsa`, `salsa-graph`, `salsa-debug`, `salsa-debug-cli`, `lasapi-ctl`, `lasapi-run`, `lasapi-bench`, `lasapi-tray`
+1. **Inputs & Applications (`pa_server.rs`, `build/shims/`, `~/.asoundrc`)**: Auto-routes Native LASAPI (`liblasapi.so`, bridged into virtual PA `direct_on_input` monitor taps for Discord/OBS app sound share), Native PulseAudio v35 (`$XDG_RUNTIME_DIR/pulse/native`), ALSA/OpenAL Soft clients, and zero-IPC hollow ABI shims (`lasapi-run`).
+2. **WaveRT Zero-Copy Engine (`memfd_create` + `eventfd`)**: Streams up to `192,000 Hz / 32-bit Float` through sealed `32,768`-frame shared-memory rings mapped via `SCM_RIGHTS` with atomic commits (`~47 ns` measured on Ryzen 7 8840HX).
+3. **Salsa APO & DAW MIDI Hub (`lasapi-audiodg`, `#![deny(unsafe_code)]`, `SCHED_FIFO 65`, `mlockall`)**: Mixes multi-rate streams into a fixed or split playback/capture master clock, applies the 10-band dynamic parametric EQ (`31 Hz–16 kHz`), Bauer headphone stereo crossfeed, and soft-knee limiter, and routes raw MIDI (`RawMIDI` / ALSA Sequencer).
+4. **Hardware Endpoints & Video ScreenCast Broker (`pw_broker.rs`)**: Outputs directly to kernel `/dev/snd/pcmC*D*` DACs (with smart headphone/USB/jack hotplug priority) or `org.bluez.MediaEndpoint1` Bluetooth A2DP/HFP endpoints (**LDAC / aptX HD / aptX / AAC / SBC**), provides full-duplex loopback capture, and serves zero-downtime socket-activated `$XDG_RUNTIME_DIR/pipewire-0` strictly for Wayland ScreenCast `DmaBuf`/`MemFd` video relays while rejecting PipeWire audio.
+
+👉 Open the full document with ASCII signal topology diagrams: **[SALSA Architecture Breakdown.md](SALSA%20Architecture%20Breakdown.md)**
+
+</details>
 
 ---
 
@@ -158,27 +222,27 @@ cd salsa-lasapi
   lasapi-ctl app-mute <session_id> <0|1|toggle>
   lasapi-ctl move-app <session_id> <device-id|auto>
   ```
-- **Run Automated Regression/Security Suite & Live Latency Benchmark**:
+- **Run Automated Regression/Security Suite & Latency Benchmark**:
   ```bash
   make test
-  lasapi-bench
+  lasapi-bench            # safe isolated virtual sandbox (default)
+  lasapi-bench --live     # benchmark active hardware daemon
   ```
-- **Rebuild the Portable Installer Archive (`salsa-lasapi-installer (V2.27.3).zip`)**:
+- **Build Locally or Package the Portable Installer Zip**:
   ```bash
-  make dist
+  make -j"$(nproc)" all
+  make dist               # creates local zip (GitHub release asset uses dots: salsa-lasapi-installer.V2.27.3.zip)
   ```
-- **Inspect Host PC Hardware Readiness Without Installing**:
-  ```bash
-  ./install-salsa.sh --check
-  ```
-- **Temporarily Revert Audio Ownership Back to Stock PipeWire-Pulse / WirePlumber**:
-  ```bash
-  lasapi-ctl disable-auto
-  ```
-- **Full Uninstall & Clean Restore of Stock PipeWire-Pulse / WirePlumber / ALSA**:
-  ```bash
-  ./install-salsa.sh --uninstall
-  ```
+
+---
+
+## Documentation & Community
+
+- [SALSA Architecture Breakdown.md](SALSA%20Architecture%20Breakdown.md) — Full 4-stage engine walkthrough & ASCII topology
+- [PATCH_NOTES.md](PATCH_NOTES.md) — Chronological changelog (`V2.27.3` and earlier; current tag in [VERSION](VERSION))
+- [SUPPORT.md](SUPPORT.md) — Troubleshooting & live debugger guide
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Building, testing & contribution guidelines
+- [SECURITY.md](SECURITY.md) — Security policy & threat model
 
 ---
 
@@ -190,7 +254,7 @@ Salsa is licensed under the **GNU Lesser General Public License v3.0 only (`LGPL
 
 - [COPYING.LESSER](COPYING.LESSER) — GNU Lesser General Public License v3.0 permissions
 - [COPYING](COPYING) — GNU General Public License v3.0 base terms (required alongside LGPL-3.0)
-- [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — Dynamically linked frameworks (Qt6 under `LGPL-3.0-only`, ALSA/Pulse/JACK), library relinking & source instructions (`make all`), and optional runtime `dlopen()` codec/Wayland disclosures (`libfdk-aac`, `libldac`, `libfreeaptx`, `libsbc`, `libLayerShellQtInterface`, `libKF6WindowSystem` — never bundled or vendored)
+- [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — Zero external `crates.io` dependencies, dynamically linked frameworks (`Qt6` under `LGPL-3.0-only`, ALSA/Pulse/JACK), library relinking (`make all`), and optional runtime `dlopen()` codec/Wayland disclosures (`libfdk-aac`, `libldac`, `libfreeaptx`, `libsbc`, `libLayerShellQtInterface`, `libKF6WindowSystem` — never bundled or vendored)
 
 ---
 
