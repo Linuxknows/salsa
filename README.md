@@ -8,7 +8,7 @@
   <a href="#quick-install">🚀 Quick Install</a> &nbsp;|&nbsp;
   <a href="#safe-to-try-1-command-rollback">↩️ Rollback</a> &nbsp;|&nbsp;
   <a href="SALSA%20Architecture%20Breakdown.md">📐 Architecture</a> &nbsp;|&nbsp;
-  <a href="PATCH_NOTES.md">📝 Patch Notes (V2.27.3)</a> &nbsp;|&nbsp;
+  <a href="PATCH_NOTES.md">📝 Patch Notes (V2.27.4)</a> &nbsp;|&nbsp;
   <a href="SUPPORT.md">🛠️ Support</a> &nbsp;|&nbsp;
   <a href="THIRD_PARTY_LICENSES.md">🔌 Third-Party</a> &nbsp;|&nbsp;
   <a href="COPYING.LESSER">⚖️ LGPL-3.0</a>
@@ -117,11 +117,11 @@ Measured using `lasapi-bench --sandbox` (isolated virtual `lasapi-audiodg --virt
 
 ## Quick Install
 
-Download the **[V2.27.3 Release](https://github.com/Linuxknows/salsa/releases/tag/V2.27.3)** (or always grab the **[Latest Release](https://github.com/Linuxknows/salsa/releases/latest)**), unzip it, and run `./install-salsa.sh`:
+Download the **[V2.27.4 Release](https://github.com/Linuxknows/salsa/releases/tag/V2.27.4)** (or always grab the **[Latest Release](https://github.com/Linuxknows/salsa/releases/latest)**), unzip it, and run `./install-salsa.sh`:
 
 ```bash
-curl -LO https://github.com/Linuxknows/salsa/releases/download/V2.27.3/salsa-lasapi-installer.V2.27.3.zip
-unzip salsa-lasapi-installer.V2.27.3.zip
+curl -LO https://github.com/Linuxknows/salsa/releases/download/V2.27.4/salsa-lasapi-installer.V2.27.4.zip
+unzip salsa-lasapi-installer.V2.27.4.zip
 cd salsa-lasapi
 ./install-salsa.sh
 ```
@@ -232,7 +232,7 @@ Read the full 4-stage engine walkthrough, zero-copy WaveRT shared-memory ring de
 - **Build Locally or Package the Portable Installer Zip**:
   ```bash
   make -j"$(nproc)" all
-  make dist               # creates local zip (GitHub release asset uses dots: salsa-lasapi-installer.V2.27.3.zip)
+  make dist               # creates local zip (GitHub release asset uses dots: salsa-lasapi-installer.V2.27.4.zip)
   ```
 
 ---
@@ -240,7 +240,7 @@ Read the full 4-stage engine walkthrough, zero-copy WaveRT shared-memory ring de
 ## Documentation & Community
 
 - [SALSA Architecture Breakdown.md](SALSA%20Architecture%20Breakdown.md) — Full 4-stage engine walkthrough & ASCII topology
-- [PATCH_NOTES.md](PATCH_NOTES.md) — Chronological changelog (`V2.27.3` and earlier; current tag in [VERSION](VERSION))
+- [PATCH_NOTES.md](PATCH_NOTES.md) — Chronological changelog (`V2.27.4` and earlier; current tag in [VERSION](VERSION))
 - [SUPPORT.md](SUPPORT.md) — Troubleshooting & live debugger guide
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Building, testing & contribution guidelines
 - [SECURITY.md](SECURITY.md) — Security policy & threat model

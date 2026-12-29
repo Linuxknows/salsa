@@ -1578,6 +1578,29 @@ pub fn socket_outq_bytes(fd: c_int) -> Option<usize> {
 }
 
 #[inline]
+pub fn socket_sndbuf_bytes(fd: c_int) -> Option<usize> {
+    if fd < 0 {
+        return None;
+    }
+    let mut sndbuf: c_int = 0;
+    let mut optlen: u32 = std::mem::size_of::<c_int>() as u32;
+    let rc = unsafe {
+        getsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_SNDBUF,
+            (&mut sndbuf as *mut c_int).cast::<c_void>(),
+            &mut optlen as *mut u32,
+        )
+    };
+    if rc == 0 && sndbuf > 0 {
+        Some(sndbuf as usize)
+    } else {
+        None
+    }
+}
+
+#[inline]
 pub fn recv_raw(fd: c_int, buf: &mut [u8], flags: c_int) -> isize {
     if fd < 0 {
         return -1;

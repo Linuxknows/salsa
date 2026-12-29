@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-`V2.27.3` is the **most secure** and **only supported** release of Salsa. All prior releases (`<= V2.27.2`, including `V2.27.0`–`V2.27.2` and `V1.x`) predate the `V2.27.3` CodeQL pointer-ownership and logging-hygiene hardening and are unsupported:
+`V2.27.4` is the **most secure** and **only supported** release of Salsa. All prior releases (`<= V2.27.2`, including `V2.27.0`–`V2.27.2` and `V1.x`) predate the `V2.27.3+` CodeQL pointer-ownership and logging-hygiene hardening, and `V2.27.3` is superseded by `V2.27.4`:
 
 | Version | Security & Support Status |
 | :--- | :--- |
-| `V2.27.3` (`main` / Latest Release) | :white_check_mark: **Supported — Most Secure** (`0` open GitHub CodeQL alerts across Rust & C/C++) |
-| `<= V2.27.2` (`V2.27.0`–`V2.27.2`, `V1.x`) | :x: **Unsupported** — superseded by `V2.27.3`; please upgrade to `V2.27.3` |
+| `V2.27.4` (`main` / Latest Release) | :white_check_mark: **Supported — Most Secure** (`0` open GitHub CodeQL alerts across Rust & C/C++) |
+| `<= V2.27.3` (`V2.27.0`–`V2.27.3`, `V1.x`) | :x: **Unsupported** — superseded by `V2.27.4`; please upgrade to `V2.27.4` |
 
 ---
 

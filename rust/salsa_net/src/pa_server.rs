@@ -151,6 +151,7 @@ const CMD_CORK_RECORD_STREAM: u32 = 58;
 const CMD_FLUSH_RECORD_STREAM: u32 = 59;
 const CMD_PREBUF_PLAYBACK_STREAM: u32 = 60;
 const CMD_REQUEST: u32 = 61;
+const CMD_UNDERFLOW: u32 = 63;
 const CMD_SUBSCRIBE_EVENT: u32 = 66;
 const CMD_MOVE_SINK_INPUT: u32 = 67;
 const CMD_MOVE_SOURCE_OUTPUT: u32 = 68;
@@ -255,6 +256,8 @@ struct PaRtStream {
     corked: AtomicU32,
     in_prebuf: AtomicU32,
     underflow_resync: AtomicBool,
+    in_underrun: AtomicBool,
+    underflow_notify: AtomicBool,
     draining: AtomicU32,
     muted: AtomicU32,
     volume_milli: AtomicU32,
@@ -305,6 +308,8 @@ impl PaRtStream {
             corked: AtomicU32::new(0),
             in_prebuf: AtomicU32::new(0),
             underflow_resync: AtomicBool::new(false),
+            in_underrun: AtomicBool::new(false),
+            underflow_notify: AtomicBool::new(false),
             draining: AtomicU32::new(0),
             muted: AtomicU32::new(0),
             volume_milli: AtomicU32::new(1000),
@@ -1610,6 +1615,8 @@ impl PaState {
                 rs.corked.store(0, Ordering::Relaxed);
                 rs.in_prebuf.store(0, Ordering::Relaxed);
                 rs.underflow_resync.store(false, Ordering::Relaxed);
+                rs.in_underrun.store(false, Ordering::Relaxed);
+                rs.underflow_notify.store(false, Ordering::Relaxed);
                 rs.draining.store(0, Ordering::Relaxed);
                 rs.muted.store(0, Ordering::Relaxed);
                 rs.volume_milli.store(1000, Ordering::Relaxed);
@@ -1650,6 +1657,26 @@ impl PaState {
         tb.put_u32(PA_TAG_U32, CMD_STARTED);
         tb.put_u32(PA_TAG_U32, PA_INVALID_INDEX);
         tb.put_u32(PA_TAG_U32, ch);
+        self.clients[ci].queue_tb(tb);
+    }
+
+    fn send_stream_underflow(&mut self, si: usize, read_index: u64) {
+        if !self.streams[si].in_use {
+            return;
+        }
+        let ci = self.streams[si].client_slot;
+        if ci >= PA_MAX_CLIENTS || !self.clients[ci].in_use {
+            return;
+        }
+        let ch = self.streams[si].channel;
+        let ver = self.clients[ci].version;
+        let mut tb = TagBuilder::new(48);
+        tb.put_u32(PA_TAG_U32, CMD_UNDERFLOW);
+        tb.put_u32(PA_TAG_U32, PA_INVALID_INDEX);
+        tb.put_u32(PA_TAG_U32, ch);
+        if ver >= 23 {
+            tb.put_u64_raw(PA_TAG_S64, read_index);
+        }
         self.clients[ci].queue_tb(tb);
     }
 
@@ -1756,6 +1783,7 @@ impl PaState {
 
         let new_wr = wr + frames as u64;
         rs.wr_frame.store(new_wr, Ordering::Release);
+        rs.in_underrun.store(false, Ordering::Release);
         rs.write_index
             .fetch_add((frames as u64) * (fsz as u64), Ordering::Relaxed);
 
@@ -1786,6 +1814,7 @@ impl PaState {
                 if rs.underflow_resync.swap(false, Ordering::AcqRel) {
                     self.streams[si].started_sent = false;
                 }
+                let notify_underflow = rs.underflow_notify.swap(false, Ordering::AcqRel);
                 let wr = rs.wr_frame.load(Ordering::Acquire);
                 let rd = rs.rd_frame.load(Ordering::Acquire);
                 if rs.draining.load(Ordering::Relaxed) != 0 && rd >= wr {
@@ -1803,10 +1832,18 @@ impl PaState {
                 if queued_bytes + ack_pending < tl && rs.draining.load(Ordering::Relaxed) == 0 {
                     let need = (tl - (queued_bytes + ack_pending)) as u32;
                     if need >= self.streams[si].minreq
+                        || notify_underflow
                         || (in_prebuf_now && queued_bytes + ack_pending < prebuf.min(tl))
                     {
                         self.send_stream_request(si, need);
                     }
+                }
+                if notify_underflow
+                    && rs.corked.load(Ordering::Relaxed) == 0
+                    && rs.draining.load(Ordering::Relaxed) == 0
+                {
+                    let ri = rs.read_index.load(Ordering::Acquire);
+                    self.send_stream_underflow(si, ri);
                 }
             } else {
                 let wr = rs.wr_frame.load(Ordering::Acquire);
@@ -2988,6 +3025,8 @@ impl PaState {
                     .store(self.streams[si].tlength, Ordering::Relaxed);
                 rs.prebuf.store(self.streams[si].prebuf, Ordering::Relaxed);
                 rs.in_prebuf.store(preb_flag, Ordering::Release);
+                rs.in_underrun.store(false, Ordering::Release);
+                rs.underflow_notify.store(false, Ordering::Release);
                 rs.underrun_baseline_bytes.store(0, Ordering::Relaxed);
                 rs.muted.store(u32::from(muted), Ordering::Relaxed);
                 rs.corked.store(u32::from(corked), Ordering::Relaxed);
@@ -3361,6 +3400,8 @@ impl PaState {
                 if is_pb {
                     if cork {
                         self.streams[si].started_sent = false;
+                        rt.streams[si].in_underrun.store(false, Ordering::Release);
+                        rt.streams[si].underflow_notify.store(false, Ordering::Release);
                     } else {
                         let rs = &rt.streams[si];
                         let wr = rs.wr_frame.load(Ordering::Acquire);
@@ -3451,6 +3492,8 @@ impl PaState {
                     rs.in_prebuf
                         .store(u32::from(self.streams[si].prebuf > 0), Ordering::Release);
                     rs.underflow_resync.store(false, Ordering::Release);
+                    rs.in_underrun.store(false, Ordering::Release);
+                    rs.underflow_notify.store(false, Ordering::Release);
                     self.streams[si].started_sent = false;
                     rs.underrun_baseline_bytes.store(wi, Ordering::Relaxed);
                 }
@@ -5474,6 +5517,9 @@ impl PaServerHandle {
             if rs.draining.load(Ordering::Relaxed) == 0 {
                 rs.underrun_baseline_bytes
                     .store(rs.read_index.load(Ordering::Relaxed), Ordering::Relaxed);
+                if !rs.in_underrun.swap(true, Ordering::AcqRel) {
+                    rs.underflow_notify.store(true, Ordering::Release);
+                }
                 if rs.prebuf.load(Ordering::Relaxed) > 0 {
                     rs.in_prebuf.store(1, Ordering::Release);
                     rs.underflow_resync.store(true, Ordering::Release);
@@ -5524,6 +5570,12 @@ impl PaServerHandle {
             }
             cur.last_mix_l = last_sl;
             cur.last_mix_r = last_sr;
+            rd += n as u64;
+            stream_save_hist(rs, &mut cur, n as u64, rd);
+            let new_ri = rs
+                .read_index
+                .fetch_add((n as u64) * fsz, Ordering::Relaxed)
+                + (n as u64) * fsz;
             if n < frames as usize {
                 emit_fade_out(
                     rs,
@@ -5534,16 +5586,19 @@ impl PaServerHandle {
                     engine_rate,
                     doi_cap,
                 );
-                if rs.draining.load(Ordering::Relaxed) == 0 && rs.prebuf.load(Ordering::Relaxed) > 0 {
-                    rs.in_prebuf.store(1, Ordering::Release);
-                    rs.underflow_resync.store(true, Ordering::Release);
-                    wake_needed = true;
+                if rs.draining.load(Ordering::Relaxed) == 0 {
+                    rs.underrun_baseline_bytes.store(new_ri, Ordering::Relaxed);
+                    if !rs.in_underrun.swap(true, Ordering::AcqRel) {
+                        rs.underflow_notify.store(true, Ordering::Release);
+                        wake_needed = true;
+                    }
+                    if rs.prebuf.load(Ordering::Relaxed) > 0 {
+                        rs.in_prebuf.store(1, Ordering::Release);
+                        rs.underflow_resync.store(true, Ordering::Release);
+                        wake_needed = true;
+                    }
                 }
             }
-            rd += n as u64;
-            stream_save_hist(rs, &mut cur, n as u64, rd);
-            rs.read_index
-                .fetch_add((n as u64) * fsz, Ordering::Relaxed);
         } else {
             let step = (srate as f64) / (engine_rate as f64);
             let mut pos = cur.resamp_phase;
@@ -5589,6 +5644,14 @@ impl PaServerHandle {
             }
             cur.last_mix_l = last_sl;
             cur.last_mix_r = last_sr;
+            let mut adv = pos.floor() as u64;
+            if rd + adv > wr {
+                adv = wr.saturating_sub(rd);
+            }
+            rd += adv;
+            stream_save_hist(rs, &mut cur, adv, rd);
+            cur.resamp_phase = pos - (adv as f64);
+            let new_ri = rs.read_index.fetch_add(adv * fsz, Ordering::Relaxed) + adv * fsz;
             if f < frames as usize {
                 emit_fade_out(
                     rs,
@@ -5599,20 +5662,19 @@ impl PaServerHandle {
                     engine_rate,
                     doi_cap,
                 );
-                if rs.draining.load(Ordering::Relaxed) == 0 && rs.prebuf.load(Ordering::Relaxed) > 0 {
-                    rs.in_prebuf.store(1, Ordering::Release);
-                    rs.underflow_resync.store(true, Ordering::Release);
-                    wake_needed = true;
+                if rs.draining.load(Ordering::Relaxed) == 0 {
+                    rs.underrun_baseline_bytes.store(new_ri, Ordering::Relaxed);
+                    if !rs.in_underrun.swap(true, Ordering::AcqRel) {
+                        rs.underflow_notify.store(true, Ordering::Release);
+                        wake_needed = true;
+                    }
+                    if rs.prebuf.load(Ordering::Relaxed) > 0 {
+                        rs.in_prebuf.store(1, Ordering::Release);
+                        rs.underflow_resync.store(true, Ordering::Release);
+                        wake_needed = true;
+                    }
                 }
             }
-            let mut adv = pos.floor() as u64;
-            if rd + adv > wr {
-                adv = wr.saturating_sub(rd);
-            }
-            rd += adv;
-            stream_save_hist(rs, &mut cur, adv, rd);
-            cur.resamp_phase = pos - (adv as f64);
-            rs.read_index.fetch_add(adv * fsz, Ordering::Relaxed);
         }
 
         rs.period_frames.store(doi_cap as u32, Ordering::Relaxed);
@@ -6752,5 +6814,59 @@ mod tests {
         assert!(st.streams[1].in_use);
         assert!(st.streams[1].started_sent);
         assert!(has_cmd_started(&st.clients[0].out_q));
+
+        // 5. Partial underrun on prebuf == 0 playback stream emits CMD_UNDERFLOW (63) once
+        //    with v23+ s64 read_index, and re-arms after new data arrives.
+        let h = PaServerHandle {
+            state: Arc::new(Mutex::new(PaState::new(
+                null_host(),
+                String::new(),
+                String::new(),
+            ))),
+            rt: Arc::clone(&rt),
+            vol_file_lock: Arc::new(Mutex::new(())),
+            running: Arc::new(AtomicBool::new(false)),
+            wake_efd: crate::unix_sys::new_eventfd().expect("eventfd"),
+            sock_path: String::new(),
+            pid_path: String::new(),
+            tcp_port: None,
+            tcp_port_path: None,
+            thread: Mutex::new(None),
+        };
+        let pcm_64 = vec![0u8; 64 * 8];
+        let ch1 = st.streams[1].channel;
+        st.handle_data_memblock(0, ch1, &pcm_64, &rt);
+        let mut out = vec![0.0f32; 256];
+        h.mix_playback(&mut out, 128, 48_000);
+        st.clients[0].out_q.clear();
+        st.service_stream_events_and_capture(&rt);
+        let underflow_pkts: Vec<_> = st.clients[0]
+            .out_q
+            .iter()
+            .filter(|p| {
+                p.data.len() > PA_PSTREAM_DESC_BYTES
+                    && TagReader::new(&p.data[PA_PSTREAM_DESC_BYTES..], 0)
+                        .and_then(|mut tr| tr.read_u32())
+                        == Some(CMD_UNDERFLOW)
+            })
+            .collect();
+        assert_eq!(underflow_pkts.len(), 1);
+        let payload = &underflow_pkts[0].data[PA_PSTREAM_DESC_BYTES..];
+        let mut utr = TagReader::new(payload, 0).unwrap();
+        assert_eq!(utr.read_u32(), Some(CMD_UNDERFLOW));
+        assert_eq!(utr.read_u32(), Some(PA_INVALID_INDEX));
+        assert_eq!(utr.read_u32(), Some(ch1));
+        assert_eq!(&payload[15..24], &[PA_TAG_S64, 0, 0, 0, 0, 0, 0, 2, 0]); // 512 bytes (64 * 8)
+
+        // Repeated empty mix while still in underrun must NOT spam CMD_UNDERFLOW.
+        h.mix_playback(&mut out, 128, 48_000);
+        st.clients[0].out_q.clear();
+        st.service_stream_events_and_capture(&rt);
+        assert!(!st.clients[0].out_q.iter().any(|p| {
+            p.data.len() > PA_PSTREAM_DESC_BYTES
+                && TagReader::new(&p.data[PA_PSTREAM_DESC_BYTES..], 0)
+                    .and_then(|mut tr| tr.read_u32())
+                    == Some(CMD_UNDERFLOW)
+        }));
     }
 }

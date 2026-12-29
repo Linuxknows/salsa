@@ -66,7 +66,8 @@ use crate::failsafe::{record_trip, FS_BT_FALLBACK};
 use crate::unix_sys::{
     bind_raw, close_raw_fd, connect_raw, dbg_emit, dbg_emit_vals, do_poll, enable_realtime,
     getsockopt_raw, last_errno, mono_ns, recv_raw, send_raw, setsockopt_raw, shutdown_rdwr,
-    sleep_abs_mono_ns, socket_outq_bytes, socket_raw, PollFd, MSG_DONTWAIT, MSG_NOSIGNAL, POLLERR,
+    sleep_abs_mono_ns, socket_outq_bytes, socket_raw, socket_sndbuf_bytes, PollFd, MSG_DONTWAIT,
+    MSG_NOSIGNAL, POLLERR,
     POLLHUP, POLLIN, POLLNVAL, POLLOUT, SOCK_CLOEXEC, SOCK_NONBLOCK, SOCK_SEQPACKET, SOL_SOCKET,
     SO_ERROR, SO_PRIORITY, SO_SNDBUF,
 };
@@ -689,11 +690,27 @@ fn should_reprebuffer_after_partial_pop(
     popped == 0 || popped < (expected_pop / 2) || partial_streak >= 3
 }
 
+#[inline]
+fn is_l2cap_tx_queue_congested(sndbuf: usize, tiocoutq_free: usize, pkt_len: usize) -> bool {
+    if sndbuf == 0 {
+        return false;
+    }
+    // Linux bt_sock_ioctl(TIOCOUTQ) returns remaining send-buffer headroom
+    // (sk_sndbuf - sk_wmem_alloc_get), NOT queued bytes.
+    let queued = sndbuf.saturating_sub(tiocoutq_free);
+    let thresh = (sndbuf / 2).max(pkt_len.max(512).saturating_mul(8));
+    queued > thresh
+}
+
 fn send_l2cap_packet(rt: &BluezRuntime, tx_fd: c_int, pkt: &[u8]) -> (isize, bool, c_int) {
     let mut sres = send_raw(tx_fd, pkt, MSG_DONTWAIT | MSG_NOSIGNAL);
     if sres >= 0 {
-        let high_q = socket_outq_bytes(tx_fd)
-            .is_some_and(|outq| outq > pkt.len().max(256).saturating_mul(8));
+        let high_q = match (socket_sndbuf_bytes(tx_fd), socket_outq_bytes(tx_fd)) {
+            (Some(sndbuf), Some(free_bytes)) => {
+                is_l2cap_tx_queue_congested(sndbuf, free_bytes, pkt.len())
+            }
+            _ => false,
+        };
         return (sres, high_q, 0);
     }
     let mut saved_err = last_errno();
@@ -6078,5 +6095,15 @@ mod tests {
         }
         let fp2 = rt.hw_fingerprint();
         assert_ne!(fp1, fp2);
+    }
+
+    #[test]
+    fn l2cap_tiocoutq_backpressure_uses_free_space_semantics() {
+        let sndbuf = 47_808;
+        assert!(!is_l2cap_tx_queue_congested(sndbuf, sndbuf, 268));
+        assert!(!is_l2cap_tx_queue_congested(sndbuf, sndbuf - 2_304, 268));
+        assert!(!is_l2cap_tx_queue_congested(sndbuf, sndbuf - 8_192, 600));
+        assert!(is_l2cap_tx_queue_congested(sndbuf, sndbuf / 2 - 1, 600));
+        assert!(is_l2cap_tx_queue_congested(sndbuf, 0, 268));
     }
 }

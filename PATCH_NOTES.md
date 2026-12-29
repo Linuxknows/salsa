@@ -4,7 +4,19 @@ Chronological changelog organized by installer revision.
 
 ---
 
-## V2.27.3 — Current (`2026-11-27`)
+## V2.27.4 — Current (`2026-12-28`)
+
+### 1. PulseAudio `PA_COMMAND_UNDERFLOW` Notification & Proton / Wine `winepulse` Buffer Priming Fix
+- Updated [`pa_server.rs`](rust/salsa_net/src/pa_server.rs) (`CMD_UNDERFLOW = 63`, `send_stream_underflow()`, `mix_playback()`, `service_stream_events_and_capture()`, `handle_data_memblock()`) to emit spec-compliant `PA_COMMAND_UNDERFLOW` notifications (with v23+ `PA_TAG_S64` `read_index`) once per underrun transition for both `prebuf == 0` and `prebuf > 0` playback streams alongside an immediate `CMD_REQUEST` refill.
+- Resolves periodic micro-cutouts / wobbly playback (~16 Hz fade-out dips) in Proton/Wine games using `winepulse.drv` with `prebuf = 0` (such as Unreal Engine 5 WASAPI streams like *FINAL FANTASY RESONANCE*), where `winepulse` relies on `pulse_underflow_callback` (`just_underran`) to prime the playback buffer up to `tlength` instead of hovering starved at a single 10 ms period.
+
+### 2. Bluetooth L2CAP `TIOCOUTQ` Free-Space Semantics & AAC/LDAC ABR Fix
+- Updated [`unix_sys.rs`](rust/salsa_net/src/unix_sys.rs) (`socket_sndbuf_bytes()`) and [`bluez_runtime.rs`](rust/salsa_net/src/bluez_runtime.rs) (`is_l2cap_tx_queue_congested()`, `send_l2cap_packet()`) to compute actual queued L2CAP transmit bytes as `SO_SNDBUF - TIOCOUTQ` rather than comparing raw `TIOCOUTQ` directly against a low threshold.
+- Fixes an inverted backpressure check caused by Linux `AF_BLUETOOTH` (`bt_sock_ioctl`) returning remaining send-buffer headroom (`sk_sndbuf - sk_wmem_alloc_get`) from `TIOCOUTQ` instead of queued bytes—which previously triggered nonstop false `BT_TX_EAGAIN` events on healthy links and locked Bluetooth A2DP AAC streams down to `96 kbps` instead of full negotiated bitrate.
+
+---
+
+## V2.27.3 (`2026-11-27`)
 
 ### 1. GitHub CodeQL Pointer-Ownership Hardening & Domain Identifier Hygiene (0 Open Alerts)
 - Replaced nullable `ptr::null()` / `ptr::null_mut()` raw-pointer patterns across [`imp.rs`](rust/salsa_pa_reconnect/src/imp.rs) (shared by `salsa_pa_reconnect` and `salsa_pa_reconnect_proxy`) with RAII `OwnedCacheSnapshot(NonNull<PaCache>)`, `Option<TeeBegin>`, `Option<NonNull<Wctx>>`, `Vec<NonNull<TeeReq>>`, and a pure safe `rttime_to_timeval(usec) -> Option<TimeVal>`, and updated C-ABI shim/client callers in [`shim_jack`](rust/shim_jack/src/lib.rs), [`shim_pulse`](rust/shim_pulse/src/lib.rs), [`shim_alsa`](rust/shim_alsa/src/lib.rs), [`lasapi_test.rs`](rust/lasapi_client/src/bin/lasapi_test.rs), and [`lasapi_bench.rs`](rust/lasapi_client/src/bin/lasapi_bench.rs) to use `MaybeUninit`, `NonNull::new`, and bounds-checked slices, resolving all 36 `rust/access-invalid-pointer` alerts while preserving all 36 `ADR-0001` `liblasapi.so` C exports and bit-identical SHM layouts.
